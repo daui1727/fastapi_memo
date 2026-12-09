@@ -84,7 +84,7 @@ class Memo(Base):
     title = Column(String(100), nullable=False)
     content = Column(String(1000), nullable=False)
     # TODO: user_id 외래 키, nullable=False, relationship 추가
-    user_id = Column(Integer, ForeignKey("users.id"))
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     user = relationship("User")
 
 

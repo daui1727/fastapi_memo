@@ -290,8 +290,8 @@
                 <input type="text" id="title-{{ memo.id }}" value="{{ memo.title }}" class="form-control memo-title" readonly>
                 <textarea id="content-{{ memo.id }}" class="form-control memo-content" readonly>{{ memo.content }}</textarea>
                 <div class="edit-buttons">
-                    <button onclick="toggleEdit({{ memo.id }})"  class="btn btn-edit"><i class="fas fa-edit"></i></button>
-                    <button onclick="deleteMemo({{ memo.id }})" class="btn btn-delete"><i class="fas fa-trash-alt"></i></button>
+                    <button onclick="toggleEdit('{{ memo.id }}')" class="btn btn-edit"><i class="fas fa-edit"></i></button>
+                    <button onclick="deleteMemo('{{ memo.id }}')" class="btn btn-delete"><i class="fas fa-trash-alt"></i></button>
                 </div>                  
             </div>
         </div>

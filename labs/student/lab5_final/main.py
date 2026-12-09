@@ -18,6 +18,7 @@
 점검
   python check_lab.py
 ====================================================================="""
+
 import os
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -29,11 +30,13 @@ from sqlalchemy import Column, ForeignKey, Integer, String, create_engine
 from sqlalchemy.orm import Session, declarative_base, relationship, sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
 
+# ------ 앱 · 세션 · 템플릿 ------
 app = FastAPI(title="마이 메모 앱")
 SECRET_KEY = os.getenv("SECRET_KEY", "change-this-secret-key")
 app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY)
 templates = Jinja2Templates(directory="templates")
 
+# ----- 비밀번호 해시 (LAB 2) ------
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
@@ -45,6 +48,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
 
+# ----- DB 연결 (LAB 1) -----
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./memo.db")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 engine = create_engine(DATABASE_URL, connect_args=connect_args)
@@ -52,6 +56,7 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
+# ----- 모델 · 스키마 (LAB 2~3) -----
 class User(Base):
     __tablename__ = "users"
     id = Column(Integer, primary_key=True, index=True)
@@ -150,15 +155,36 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
 @app.post("/signup")
 def signup(signup_data: UserCreate, db: Session = Depends(get_db)):
     # ===== TODO: 이 부분을 완성하세요 (위 설명의 순서를 따라가세요) =====
-    # TODO: STEP 1 중복 username 검사
+    # TODO: STEP 1 중복 username 검사. 같은 username이 이미 있는지 먼저 확인한다
+    # username 컬럼은 unique=True 라서 그냥 저장하면 DB가 IntegrityError를 낸다
+    # 그 오류를 기다리지 않고 미리 검사해서, 사용자가 이해할 수 있는 400과 메시지를 돌려줌
+    existing = db.query(User).filter(User.username == signup_data.username).first()
+    if existing:
+        # 400 Bad Request : '요청 내용이 잘못 됨' (클라이언트가 고쳐서 다시 보내야 함)
+        raise HTTPException(
+            status_code=400, detail="이미 동일 사용자 이름이 가입되어 있습니다."
+        )
+
     hashed_password = get_password_hash(signup_data.password)
-    new_user = User(username=signup_data.username, email=signup_data.email,
-                    hashed_password=hashed_password)
+    new_user = User(
+        username=signup_data.username,
+        email=signup_data.email,
+        hashed_password=hashed_password,
+    )
     db.add(new_user)
     # ===== TODO: 이 부분을 완성하세요 (위 설명의 순서를 따라가세요) =====
-    db.commit()  # TODO: STEP 2 try/except 로 감싸고 실패 시 rollback + 500
+    try:
+        db.commit()  # TODO: STEP 2 try/except 로 감싸고 실패 시 rollback + 500
+    except Exception:
+        db.rollback()  # rollback을 안하면 이 세션은 '실패한 트랜잭션' 상태로 남아 다음 작업도 계속 실패한다
+        # 500 Internal Server Error : '서버 쪽 문제'를 정해진 모양({"detail":...})으로 알림
+        # raise로 다시 던져야 아래 refresh/return으로 내려가지 않는다
+        raise HTTPException(
+            status_code=500,
+            detail="회원가입이 실패했습니다. 기입한 내용을 확인해보세요",
+        )
     db.refresh(new_user)
-    return {"message": "Account created successfully", "user_id": new_user.id}
+    return {"message": "회원가입을 성공했습니다"}
 
 
 @app.post("/login")
@@ -169,7 +195,9 @@ def login(request: Request, signin_data: UserLogin, db: Session = Depends(get_db
         return {"message": "Logged in successfully"}
     # [STEP 3] 실패 메시지를 사용자 친화적으로: detail="로그인을 실패했습니다."
     # ===== TODO: 이 부분을 완성하세요 (위 설명의 순서를 따라가세요) =====
-    raise HTTPException(status_code=401, detail="Invalid credentials")  # TODO: 메시지 변경
+    raise HTTPException(
+        status_code=401, detail="로그인을 실패했습니다."
+    )  # TODO: 메시지 변경
 
 
 @app.post("/logout")
@@ -184,8 +212,11 @@ async def logout(request: Request):
 #   Memo(user_id=user.id, title=..., content=...) 로 저장
 # ---------------------------------------------------------------
 @app.post("/memos/", response_model=MemoOut)
-def create_memo(memo: MemoCreate, user: User = Depends(get_current_user),
-                db: Session = Depends(get_db)):
+def create_memo(
+    memo: MemoCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     new_memo = Memo(user_id=user.id, title=memo.title, content=memo.content)
     db.add(new_memo)
     db.commit()
@@ -204,12 +235,25 @@ def create_memo(memo: MemoCreate, user: User = Depends(get_current_user),
 @app.get("/memos/")
 def list_memos(request: Request, db: Session = Depends(get_db)):
     # ===== TODO: 이 부분을 완성하세요 (위 설명의 순서를 따라가세요) =====
-    user = None  # TODO: 세션으로 사용자 찾기, 없으면 RedirectResponse
+    username = request.session.get("username")
+    user = (
+        db.query(User).filter(User.username == username).first() if username else None
+    )  # TODO: 세션으로 사용자 찾기, 없으면 RedirectResponse
+    # 로그인 안했거나 DB에 없는 사용자면 홈('/')으로 이동시키는 응답
+    if user is None:
+        # 303 See Other는 "다른 주소를 GET으로 다시 요청하라"는 뜻
+        return RedirectResponse(url="/", status_code=303)
+
+    # 로그인한 사용자라면 LAB 4와 똑같이 내 메모 페이지를 그린다
     memos = db.query(Memo).filter(Memo.user_id == user.id).all()
-    return templates.TemplateResponse(request, "memos.html", {
-        "memos": memos,
-        "username": user.username,
-    })
+    return templates.TemplateResponse(
+        request,
+        "memos.html",
+        {
+            "memos": memos,
+            "username": user.username,
+        },
+    )
 
 
 # ---------------------------------------------------------------
@@ -218,8 +262,12 @@ def list_memos(request: Request, db: Session = Depends(get_db)):
 #   → 남의 메모 id 를 넣어도 None → 404  (존재 여부조차 알려 주지 않음)
 # ---------------------------------------------------------------
 @app.put("/memos/{memo_id}", response_model=MemoOut)
-def update_memo(memo_id: int, memo: MemoUpdate, user: User = Depends(get_current_user),
-                db: Session = Depends(get_db)):
+def update_memo(
+    memo_id: int,
+    memo: MemoUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     db_memo = db.query(Memo).filter(Memo.id == memo_id, Memo.user_id == user.id).first()
     if db_memo is None:
         raise HTTPException(status_code=404, detail="메모를 찾을 수 없습니다")
@@ -233,8 +281,9 @@ def update_memo(memo_id: int, memo: MemoUpdate, user: User = Depends(get_current
 
 
 @app.delete("/memos/{memo_id}")
-def delete_memo(memo_id: int, user: User = Depends(get_current_user),
-                db: Session = Depends(get_db)):
+def delete_memo(
+    memo_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     db_memo = db.query(Memo).filter(Memo.id == memo_id, Memo.user_id == user.id).first()
     if db_memo is None:
         raise HTTPException(status_code=404, detail="메모를 찾을 수 없습니다")
@@ -245,7 +294,9 @@ def delete_memo(memo_id: int, user: User = Depends(get_current_user),
 
 @app.get("/")
 async def read_root(request: Request):
-    return templates.TemplateResponse(request, "home.html", {"app_name": "마이 메모 앱"})
+    return templates.TemplateResponse(
+        request, "home.html", {"app_name": "마이 메모 앱"}
+    )
 
 
 @app.get("/about")

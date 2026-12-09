@@ -184,6 +184,19 @@
             var content = document.getElementById('new-content').value;
             // ===== TODO: 이 부분을 완성하세요 (위 설명의 순서를 따라가세요) =====
             // TODO: fetch POST /memos/ 후 새로고침
+            // POST /memos/ 로 {title, content}를 JSON으로 보낸다
+            // 세션 쿠키는 같은 사이트 요청이라 브라우저가 자동으로 실어 보냄 -> 서버가 작성자를 안다
+            fetch('/memos/',{   // fetch() - 서버에 POST 요청 보내기
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title:title, content: content }) // JSON.stringify()는 JavaScript 객체를 JSON 문자열로 변환하는 기능
+            })
+            .then(response => response.json())  // then() - 서버 응답을 JSON 데이터로 변환하고 확인
+            .then(data => {
+                console.log(data);  // F12 Console에서 생성된 메모(JSON) 확인용
+                window.location.reload(); // 페이지 새로고침 -> 서버가 목록을 다시 그려 새 카드가 보임
+            })
+            .catch((error) => console.error('Error:', error));
         }
 
         // 수정 버튼: 읽기 전용 ↔ 편집 모드 전환. 편집을 끝낼 때 updateMemo 호출 (완성되어 있음)
@@ -207,6 +220,18 @@
             var content = document.getElementById('content-' + id).value;
             // ===== TODO: 이 부분을 완성하세요 (위 설명의 순서를 따라가세요) =====
             // TODO: fetch PUT /memos/ + id
+            fetch('/memos/', + id, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title:title, content:content })
+            })
+            .then(response => response.json())
+            .then(data => {
+                console.log(data);
+                // 화면의 입력칸에는 이미 고친 내용이 있으므로 새로고침 없이 알림만 
+                alert('메모가 업데이트 되었습니다.');
+            })
+            .catch((error) => console.error('Error:', error));
         }
 
         // -----------------------------------------------------------
@@ -214,9 +239,18 @@
         //   confirm() 으로 한 번 묻고, 성공하면 새로고침
         // -----------------------------------------------------------
         function deleteMemo(id) {
+            // 위 confirm()에서 '취소'를 누르면 false -> return으로 함수 종료
             if (!confirm('메모를 삭제하시겠습니까?')) return;
             // ===== TODO: 이 부분을 완성하세요 (위 설명의 순서를 따라가세요) =====
             // TODO: fetch DELETE /memos/ + id 후 새로고침
+            // DELETE는 보낼 body가 없으므로 method만 지정한다
+            fetch('/memos/' + id, { method: 'DELETE' })
+            .then(response => response.json())
+            .then(data => {
+                console.log(data);  // {"message": "메모가 삭제되었습니다"}
+                window.location.reload();  // 목록을 다시 그려 삭제된 카드 제거
+            })
+            .catch((error) => console.error('Error:', error));
         }
 
         // -----------------------------------------------------------
@@ -225,6 +259,17 @@
         function logout() {
             // ===== TODO: 이 부분을 완성하세요 (위 설명의 순서를 따라가세요) =====
             // TODO: fetch POST /logout 후 window.location.href = '/'
+            // 서버가 세션에서 username을 지우고, 바뀐 세션 쿠키를 내려 줌
+            fetch('/logout', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' }
+            })
+            .then(response => response.json())
+            .then(data => {
+                console.log(data);
+                window.location.href = '/';  // 홈(로그인 화면)으로 이동
+            })
+            .catch((error) => console.error('Error:', error));
         }
     </script>
 </head>
